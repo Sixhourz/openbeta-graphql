@@ -49,11 +49,17 @@ export default class MutableClimbDataSource extends ClimbDataSource {
       }
     }
 
-    const existingClimbs = await this.climbModel.find({ _id: { $in: newClimbIds } }).select('_id _deleting pitches metadata.lnglat metadata.areaRef').session(session).lean()
+    const existingClimbs = await this.climbModel
+      .find({ _id: { $in: newClimbIds } })
+      .select('_id _deleting pitches metadata.lnglat metadata.areaRef')
+      .session(session)
+      .lean()
 
     // Existing climbs that belong to another area will be moved to the parent area
-    const movedClimbs = existingClimbs.filter(({ _deleting, metadata }) => _deleting == null && muuidToString(metadata.areaRef) !== muuidToString(parentId))
-    const movedClimbIds = movedClimbs.map(({ _id }) => muuidToString(_id))
+    const movedClimbs = existingClimbs.filter(climb =>
+      climb._deleting == null && muuidToString(climb.metadata.areaRef) !== muuidToString(parentId)
+    )
+    const movedClimbIds = movedClimbs.map(climb => muuidToString(climb._id))
 
     interface IdMapType {
       id: MUUID
@@ -283,7 +289,7 @@ export default class MutableClimbDataSource extends ClimbDataSource {
       })
 
       if (idList.length > 0 || movedClimbs.length > 0) {
-        parent.set({ climbs: parent.climbs.concat(idList, movedClimbs.map(({ _id }) => _id)) })
+        parent.set({ climbs: parent.climbs.concat(idList, movedClimbs.map(climb => climb._id)) })
       }
 
       await parent.save()
@@ -291,17 +297,19 @@ export default class MutableClimbDataSource extends ClimbDataSource {
       await updateStats(parent, session, _change)
 
       // Remove moved climbs from their previous areas
-      const previousAreaIds = new Set(movedClimbs.map(({ metadata }) => muuidToString(metadata.areaRef)))
-      for (const previousAreaId of previousAreaIds) {
-        const previousArea = await this.areaModel.findOne({ 'metadata.area_id': muid.from(previousAreaId) }).session(session).orFail()
-        const previousAreaChange = { ..._change, prevHistoryId: previousArea._change?.historyId }
-        previousArea.set({
-          climbs: (previousArea.climbs as MUUID[]).filter(id => !movedClimbIds.includes(muuidToString(id))),
-          _change: previousAreaChange,
-          updatedBy: userId
-        })
-        await previousArea.save()
-        await updateStats(previousArea, session, previousAreaChange)
+      const previousAreaIds = new Set(movedClimbs.map(climb => muuidToString(climb.metadata.areaRef)))
+      for (const areaId of previousAreaIds) {
+        const area = await this.areaModel
+          .findOne({ 'metadata.area_id': muid.from(areaId) })
+          .session(session)
+          .orFail()
+
+        const areaChange: ChangeRecordMetadataType = { ..._change, prevHistoryId: area._change?.historyId }
+        const remainingClimbs = (area.climbs as MUUID[]).filter(id => !movedClimbIds.includes(muuidToString(id)))
+        area.set({ climbs: remainingClimbs, updatedBy: userId, _change: areaChange })
+        await area.save()
+
+        await updateStats(area, session, areaChange)
       }
 
       if (idStrList.length === newClimbIds.length) {

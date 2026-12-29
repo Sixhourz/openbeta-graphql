@@ -583,7 +583,7 @@ describe('climb GraphQL mutations', () => {
       return res.body
     }
 
-    const queryArea = async (area: AreaType): Promise<{ totalClimbs: number, climbs: string[] }> => {
+    const queryArea = async (area: AreaType): Promise<{ totalClimbs: number, climbIds: string[] }> => {
       const res = await queryAPI({
         app,
         query: AREA_CLIMBS_QUERY,
@@ -592,23 +592,37 @@ describe('climb GraphQL mutations', () => {
       })
       expect(res.statusCode).toBe(200)
       expect(res.body.errors).toBeUndefined()
-      const { totalClimbs, climbs } = res.body.data.area
-      return { totalClimbs, climbs: climbs.map(climb => climb.id).sort() }
+      const { totalClimbs, climbs: areaClimbs } = res.body.data.area
+      return { totalClimbs, climbIds: areaClimbs.map(climb => climb.id).sort() }
     }
 
     it('moves existing climbs from their areas to the parent area', async () => {
-      const { errors, data } = await updateClimbs(sector, [{ id: firstMovedId }, { id: secondMovedId, name: 'Renamed Climb' }])
+      const { errors, data } = await updateClimbs(sector, [
+        { id: firstMovedId },
+        { id: secondMovedId, name: 'Renamed Climb' }
+      ])
       expect(errors).toBeUndefined()
       expect(data.updateClimbs).toEqual([
-        expect.objectContaining({ id: firstMovedId, name: 'First Moved Climb', grades: expect.objectContaining({ yds: '5.9' }) }),
-        expect.objectContaining({ id: secondMovedId, name: 'Renamed Climb', grades: expect.objectContaining({ yds: '5.10a' }) })
+        expect.objectContaining({
+          id: firstMovedId,
+          name: 'First Moved Climb',
+          grades: expect.objectContaining({ yds: '5.9' })
+        }),
+        expect.objectContaining({
+          id: secondMovedId,
+          name: 'Renamed Climb',
+          grades: expect.objectContaining({ yds: '5.10a' })
+        })
       ])
 
-      expect(await queryArea(crag)).toEqual({ totalClimbs: 1, climbs: [remainingId] })
-      expect(await queryArea(otherCrag)).toEqual({ totalClimbs: 0, climbs: [] })
-      expect(await queryArea(sector)).toEqual({ totalClimbs: 3, climbs: [sectorClimbId, firstMovedId, secondMovedId].sort() })
+      expect(await queryArea(crag)).toEqual({ totalClimbs: 1, climbIds: [remainingId] })
+      expect(await queryArea(otherCrag)).toEqual({ totalClimbs: 0, climbIds: [] })
+      expect(await queryArea(sector)).toEqual({
+        totalClimbs: 3,
+        climbIds: [sectorClimbId, firstMovedId, secondMovedId].sort()
+      })
 
-      // stats of the ancestors
+      // Stats of the ancestors
       expect((await queryArea(state)).totalClimbs).toBe(3)
       expect((await queryArea(usa)).totalClimbs).toBe(4)
 
@@ -636,20 +650,20 @@ describe('climb GraphQL mutations', () => {
     it('does not list climbs twice when they are already in the parent area', async () => {
       const { errors } = await updateClimbs(crag, [{ id: firstMovedId, name: 'Renamed Climb' }])
       expect(errors).toBeUndefined()
-      expect(await queryArea(crag)).toEqual({ totalClimbs: 2, climbs: [remainingId, firstMovedId].sort() })
+      expect(await queryArea(crag)).toEqual({ totalClimbs: 2, climbIds: [remainingId, firstMovedId].sort() })
     })
 
     it('does not move climbs to an area with subareas', async () => {
       const { errors } = await updateClimbs(state, [{ id: firstMovedId }])
       expect(errors[0].extensions.code).toBe('BAD_USER_INPUT')
-      expect(await queryArea(crag)).toEqual({ totalClimbs: 2, climbs: [remainingId, firstMovedId].sort() })
+      expect(await queryArea(crag)).toEqual({ totalClimbs: 2, climbIds: [remainingId, firstMovedId].sort() })
       expect((await queryArea(state)).totalClimbs).toBe(2)
     })
 
     it('does not move deleted climbs', async () => {
       await climbs.deleteClimbs(user, crag.metadata.area_id, [muuid.from(firstMovedId)])
       await updateClimbs(sector, [{ id: firstMovedId }])
-      expect(await queryArea(sector)).toEqual({ totalClimbs: 1, climbs: [sectorClimbId] })
+      expect(await queryArea(sector)).toEqual({ totalClimbs: 1, climbIds: [sectorClimbId] })
     })
   })
 
