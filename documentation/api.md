@@ -149,10 +149,12 @@ query ClimbByUuid($uuid: ID) {
 mutation MoveClimbs($newAreaId: ID!, $climbId: ID!) {
   updateClimbs(input: { parentId: $newAreaId, changes: [{ id: $climbId }] }) {
     uuid
-    pathTokens
+    name
   }
 }
 ```
+
+The returned climbs don't include `parent`, `ancestors` and `pathTokens`. Use the `climb` query to read them after the move.
 
 ## Data downloads and exports
 
