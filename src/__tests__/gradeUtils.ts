@@ -1,6 +1,6 @@
 import { getScale } from '@openbeta/sandbag'
 import { DisciplineType } from '../db/ClimbTypes.js'
-import { sanitizeDisciplines, createGradeObject, gradeContextToGradeScales, GradeContexts } from '../GradeUtils.js'
+import { sanitizeDisciplines, createGradeObject, gradeContextToGradeScales, GradeContexts, hasSameGradeScales } from '../GradeUtils.js'
 
 describe('Test grade utilities', () => {
   it('sanitizes bad discipline object', () => {
@@ -236,6 +236,15 @@ describe('Test grade utilities', () => {
     if (alsk == null) fail('Missing ALSK context')
     expect(createGradeObject('5.11a', sanitizeDisciplines({ sport: true }), alsk)).toEqual({ yds: '5.11a' })
     expect(createGradeObject('V3', sanitizeDisciplines({ bouldering: true }), alsk)).toEqual({ vscale: 'V3' })
+  })
+
+  it('compares the grade scales of two contexts for the disciplines of a climb', () => {
+    const { US, ALSK, AU, UK } = gradeContextToGradeScales
+    expect(hasSameGradeScales({ sport: true, bouldering: true }, US, ALSK)).toBe(true)
+    expect(hasSameGradeScales({ sport: false, bouldering: true }, US, AU)).toBe(true)
+    expect(hasSameGradeScales({ sport: true }, US, AU)).toBe(false)
+    expect(hasSameGradeScales({ trad: true, alpine: true }, US, AU)).toBe(false)
+    expect(hasSameGradeScales({ trad: true }, US, UK)).toBe(false)
   })
 
   it('supports bouldering and available scales in partial contexts', () => {

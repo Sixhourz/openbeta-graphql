@@ -94,6 +94,7 @@ const CLIMB_QUERY = `
 const CLIMB_GRADES_QUERY = `
   query ClimbGrades($uuid: ID) {
     climb(uuid: $uuid) {
+      gradeContext
       grades {
         yds
         vscale
@@ -664,6 +665,57 @@ describe('climb GraphQL mutations', () => {
       await climbs.deleteClimbs(user, crag.metadata.area_id, [muuid.from(firstMovedId)])
       await updateClimbs(sector, [{ id: firstMovedId }])
       expect(await queryArea(sector)).toEqual({ totalClimbs: 1, climbIds: [sectorClimbId] })
+    })
+
+    describe('to an area with another grade context', () => {
+      let frenchCrag: AreaType
+
+      beforeEach(async () => {
+        const france = await areas.addCountry('fra')
+        frenchCrag = await areas.addArea(user, 'Move French Crag', france.metadata.area_id)
+      })
+
+      it.each([
+        ['without a new grade', {}],
+        ['with a grade but without disciplines', { grade: '5c' }],
+        ['with a grade from another scale', { disciplines: { sport: true }, grade: '5.9' }]
+      ])('does not move graded climbs %s', async (_, change) => {
+        const { errors } = await updateClimbs(frenchCrag, [{ id: firstMovedId, ...change }])
+        expect(errors[0].extensions.code).toBe('BAD_USER_INPUT')
+        expect(errors[0].message).toContain('First Moved Climb')
+
+        expect(await queryArea(crag)).toEqual({ totalClimbs: 2, climbIds: [remainingId, firstMovedId].sort() })
+        expect(await queryArea(frenchCrag)).toEqual({ totalClimbs: 0, climbIds: [] })
+        expect(await queryClimbGrades(firstMovedId)).toMatchObject({ gradeContext: 'US', grades: { yds: '5.9' } })
+      })
+
+      it('moves climbs with a new grade', async () => {
+        const { errors } = await updateClimbs(frenchCrag, [{ id: firstMovedId, disciplines: { sport: true }, grade: '5c' }])
+        expect(errors).toBeUndefined()
+        expect(await queryArea(frenchCrag)).toEqual({ totalClimbs: 1, climbIds: [firstMovedId] })
+        expect(await queryClimbGrades(firstMovedId)).toMatchObject({ gradeContext: 'FR', grades: { french: '5c' } })
+      })
+
+      it('moves climbs without a grade', async () => {
+        const [projectId] = await climbs.addOrUpdateClimbs(user, crag.metadata.area_id, [
+          { name: 'Project', disciplines: { sport: true } }
+        ])
+        const { errors } = await updateClimbs(frenchCrag, [{ id: projectId }])
+        expect(errors).toBeUndefined()
+        expect(await queryArea(frenchCrag)).toEqual({ totalClimbs: 1, climbIds: [projectId] })
+      })
+
+      it('moves climbs when the new area uses the same grade scale', async () => {
+        const australia = await areas.addCountry('aus')
+        const australianCrag = await areas.addArea(user, 'Move Australian Crag', australia.metadata.area_id)
+        const [boulderId] = await climbs.addOrUpdateClimbs(user, crag.metadata.area_id, [
+          { name: 'Boulder', disciplines: { bouldering: true }, grade: 'V4' }
+        ])
+        const { errors } = await updateClimbs(australianCrag, [{ id: boulderId }])
+        expect(errors).toBeUndefined()
+        expect(await queryArea(australianCrag)).toEqual({ totalClimbs: 1, climbIds: [boulderId] })
+        expect(await queryClimbGrades(boulderId)).toMatchObject({ gradeContext: 'AU', grades: { vscale: 'V4' } })
+      })
     })
   })
 

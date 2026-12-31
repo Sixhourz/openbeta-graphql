@@ -143,7 +143,7 @@ query ClimbByUuid($uuid: ID) {
 
 ### Move climbs to another area
 
-`updateClimbs` moves existing climbs when `parentId` is not their current area. Only the climb IDs are required; fields that are left out, including the coordinates, keep their values. Moved climbs are listed after the climbs that are already in the area, unless `leftRightIndex` is sent. The new area can't have subareas. Requires the `editor` role.
+`updateClimbs` moves existing climbs when `parentId` is not their current area. Only the climb IDs are required; fields that are left out, including the coordinates, keep their values. Moved climbs are listed after the climbs that are already in the area, unless `leftRightIndex` is sent. The new area can't have subareas. Grades aren't converted: when the new area uses another grade scale for the climb's disciplines (for example moving a sport climb from the US to France), send `disciplines` and a `grade` that is valid in the new area, otherwise the move is rejected with `BAD_USER_INPUT`. Climbs without a grade don't need one. Requires the `editor` role.
 
 ```graphql
 mutation MoveClimbs($newAreaId: ID!, $climbId: ID!) {
