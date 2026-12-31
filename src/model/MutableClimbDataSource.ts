@@ -4,7 +4,7 @@ import { ApolloServerErrorCode } from '@apollo/server/errors'
 import { ClientSession } from 'mongoose'
 import muid, { MUUID } from 'uuid-mongodb'
 
-import { createGradeObject, gradeContextToGradeScales, sanitizeDisciplines } from '../GradeUtils.js'
+import { createGradeObject, gradeContextToGradeScales, hasSameGradeScales, sanitizeDisciplines } from '../GradeUtils.js'
 import { getAreaModel } from '../db/AreaSchema.js'
 import { AreaDocumnent } from '../db/AreaTypes.js'
 import { ChangeRecordMetadataType } from '../db/ChangeLogType.js'
@@ -51,7 +51,7 @@ export default class MutableClimbDataSource extends ClimbDataSource {
 
     const existingClimbs = await this.climbModel
       .find({ _id: { $in: newClimbIds } })
-      .select('_id _deleting pitches metadata.lnglat metadata.areaRef')
+      .select('_id _deleting name type grades gradeContext pitches metadata.lnglat metadata.areaRef')
       .session(session)
       .lean()
 
@@ -164,6 +164,12 @@ export default class MutableClimbDataSource extends ClimbDataSource {
       return geometry('Point', [lng, lat]) as Point
     }
 
+    // Grades are not converted, so a moved climb can only keep its grades when the parent area uses the same grade scales
+    function canKeepGrades ({ grades, gradeContext, type = {} }: Pick<ClimbType, 'grades' | 'gradeContext' | 'type'>): boolean {
+      const isGraded = Object.values(grades ?? {}).some(grade => grade != null && grade !== '')
+      return !isGraded || (gradeContext != null && hasSameGradeScales(type, gradeContextToGradeScales[gradeContext], cragGradeScales))
+    }
+
     for (let i = 0; i < userInput.length; i++) {
       // when adding new climbs we require name and disciplines
       if (!idList[i].existed && userInput[i].name == null) {
@@ -188,6 +194,15 @@ export default class MutableClimbDataSource extends ClimbDataSource {
       const newGradeObj = grade != null && typeSafeDisciplines != null // only update grades when both grade str and disciplines obj exist
         ? createGradeObject(grade, typeSafeDisciplines, cragGradeScales)
         : null
+
+      const movedClimb = movedClimbs.find(climb => muuidToString(climb._id) === muuidToString(newClimbIds[i]))
+      if (movedClimb != null && newGradeObj == null && !canKeepGrades(movedClimb)) {
+        throw new GraphQLError(`Can't move climb '${movedClimb.name}' without a new grade because the new area uses another grade scale. Provide the disciplines and a grade that is valid in the new area.`, {
+          extensions: {
+            code: ApolloServerErrorCode.BAD_USER_INPUT
+          }
+        })
+      }
 
       const pitches = userInput[i].pitches
       const existingPitches = existingClimbs.find(item => item._id.toUUID().toString() === newClimbIds[i].toUUID().toString())?.pitches

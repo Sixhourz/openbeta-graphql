@@ -219,6 +219,19 @@ export const createGradeObject = (gradeStr: string, disciplines: DisciplineType 
 }
 
 /**
+ * Check if two grade contexts use the same grade scales for the disciplines of a climb.
+ * @param disciplines the climb disciplines
+ * @param contextA grade context
+ * @param contextB grade context to compare with
+ */
+export const hasSameGradeScales = (disciplines: DisciplineType, contextA: ClimbGradeContextType | undefined, contextB: ClimbGradeContextType | undefined): boolean => {
+  return Object.keys(disciplines).every(curr => {
+    const discipline = curr as keyof DisciplineType
+    return disciplines[discipline] !== true || contextA?.[discipline] === contextB?.[discipline]
+  })
+}
+
+/**
  * A record of all countries with a default grade context that is not US
  */
 const COUNTRIES_DEFAULT_NON_US_GRADE_CONTEXT: Record<string, GradeContexts> = {
